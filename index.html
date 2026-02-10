@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MirPodrostkov Chat</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;height:100vh;display:flex;justify-content:center;align-items:center;background:linear-gradient(135deg,#6dd5ed,#2193b0);}
+#chatContainer{display:flex;flex-direction:column;width:450px;height:700px;background:#fff;border-radius:15px;box-shadow:0 15px 30px rgba(0,0,0,0.25);overflow:hidden;}
+#chatHeader{background:#2193b0;color:white;padding:15px;font-weight:bold;font-size:20px;text-align:center;}
+#messages{flex:1;padding:15px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;background:#f0f8ff;}
+.message{display:flex;align-items:flex-end;gap:10px;max-width:80%;opacity:0;transform:translateY(20px);animation:fadeIn 0.3s forwards;}
+.message.mine{align-self:flex-end;flex-direction:row-reverse;}
+.message.other{align-self:flex-start;}
+.avatar{width:35px;height:35px;border-radius:50%;object-fit:cover;}
+.bubble{padding:10px 15px;border-radius:20px;word-wrap:break-word;background:#d0f0ff;position:relative;display:flex;flex-direction:column;gap:5px;}
+.bubble.other{background:#ffd0d0;}
+.time{font-size:10px;color:#555;text-align:right;}
+img.msg-photo{max-width:200px;border-radius:15px;margin-top:5px;cursor:pointer;transition:0.2s;}
+img.msg-photo:hover{transform:scale(1.05);}
+@keyframes fadeIn{to{opacity:1;transform:translateY(0);}}
+#inputContainer{display:flex;flex-direction:column;padding:10px;border-top:1px solid #ccc;background:#ffffffee;}
+#nickname,#avatarInput,#photoInput{padding:8px 12px;border-radius:20px;border:1px solid #ccc;margin-bottom:5px;outline:none;}
+#messageRow{display:flex;gap:10px;}
+#messageInput{flex:1;padding:10px 15px;border-radius:25px;border:1px solid #ccc;outline:none;font-size:16px;}
+#sendBtn{padding:0 20px;border:none;border-radius:25px;background:#2193b0;color:white;font-weight:bold;cursor:pointer;transition:0.2s;}
+#sendBtn:hover{background:#176f8b;transform:scale(1.05);}
+#modal{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);justify-content:center;align-items:center;}
+#modal img{max-width:90%;max-height:90%;border-radius:15px;}
+</style>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-app.js";
+import { getDatabase, ref, push, onChildAdded } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-database.js";
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/9.23.0/firebase-storage.js";
+
+// 🔹 Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyCcL6Ko5ngrDc4sTuFTRtCYiFulH9syCkM",
+  authDomain: "mirpodrostkov0-4.firebaseapp.com",
+  databaseURL: "https://mirpodrostkov0-4-default-rtdb.firebaseio.com",
+  projectId: "mirpodrostkov0-4",
+  storageBucket: "mirpodrostkov0-4.appspot.com",
+  messagingSenderId: "309355668293",
+  appId: "1:309355668293:web:2aa88b9c36792955a1542c",
+  measurementId: "G-J2S9JRQSKG"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const storage = getStorage(app);
+const messagesRef = ref(db,'messages');
+
+// 🔹 DOM Elements
+const messagesDiv = document.getElementById('messages');
+const messageInput = document.getElementById('messageInput');
+const sendBtn = document.getElementById('sendBtn');
+const nicknameInput = document.getElementById('nickname');
+const avatarInput = document.getElementById('avatarInput');
+const photoInput = document.getElementById('photoInput');
+const modal = document.getElementById('modal');
+let avatarURL = '';
+
+// 🔹 Upload avatar
+avatarInput.addEventListener('change', async ()=>{
+  const file = avatarInput.files[0];
+  if(!file) return;
+  const storageReference = storageRef(storage,'avatars/'+nicknameInput.value+'_'+Date.now());
+  await uploadBytes(storageReference,file);
+  avatarURL = await getDownloadURL(storageReference);
+  alert('Аватарка загружена!');
+});
+
+// 🔹 Add message to DOM
+function addMessageToDOM(nick,text,time,avatar,msgPhoto){
+  const msgDiv = document.createElement('div');
+  msgDiv.classList.add('message',nick===nicknameInput.value?'mine':'other');
+
+  const avatarImg = document.createElement('img');
+  avatarImg.classList.add('avatar');
+  avatarImg.src = avatar||'https://i.pravatar.cc/35';
+
+  const bubbleDiv = document.createElement('div');
+  bubbleDiv.classList.add('bubble');
+  if(nick!==nicknameInput.value) bubbleDiv.classList.add('other');
+  bubbleDiv.innerHTML = `<b>${nick}</b>: ${text}<div class="time">${time}</div>`;
+
+  if(msgPhoto){
+    const photoEl = document.createElement('img');
+    photoEl.classList.add('msg-photo');
+    photoEl.src = msgPhoto;
+    photoEl.addEventListener('click',()=>{modal.style.display='flex'; modal.firstChild.src=msgPhoto;});
+    bubbleDiv.appendChild(photoEl);
+  }
+
+  msgDiv.appendChild(avatarImg);
+  msgDiv.appendChild(bubbleDiv);
+  messagesDiv.appendChild(msgDiv);
+  messagesDiv.scrollTop = messagesDiv.scrollHeight;
+}
+
+// 🔹 Format time
+function formatTime(){
+  const d = new Date();
+  return d.getHours().toString().padStart(2,'0') + ':' + d.getMinutes().toString().padStart(2,'0');
+}
+
+// 🔹 Send message
+async function sendMessage(){
+  const nick = nicknameInput.value.trim() || 'Гость';
+  const text = messageInput.value.trim();
+  let photoURL = '';
+
+  if(photoInput.files[0]){
+    const file = photoInput.files[0];
+    const storageReference = storageRef(storage,'photos/'+nick+'_'+Date.now());
+    await uploadBytes(storageReference,file);
+    photoURL = await getDownloadURL(storageReference);
+    photoInput.value = '';
+  }
+
+  if(!text && !photoURL) return;
+
+  const msgData = {nick,text,time:formatTime(),avatarURL,photoURL};
+  await push(messagesRef,msgData);
+  messageInput.value = '';
+}
+
+sendBtn.addEventListener('click',sendMessage);
+messageInput.addEventListener('keypress',e=>{if(e.key==='Enter') sendMessage();});
+
+// 🔹 Listen for new messages
+onChildAdded(messagesRef,snapshot=>{
+  const data = snapshot.val();
+  addMessageToDOM(data.nick,data.text,data.time,data.avatarURL,data.photoURL);
+});
+
+// 🔹 Close modal
+modal.addEventListener('click',()=>{modal.style.display='none';});
+</script>
+</head>
+<body>
+<div id="chatContainer">
+  <div id="chatHeader">MirPodrostkov</div>
+  <div id="messages"></div>
+  <div id="inputContainer">
+    <input id="nickname" type="text" placeholder="Никнейм">
+    <input id="avatarInput" type="file" accept="image/*">
+    <input id="photoInput" type="file" accept="image/*">
+    <div id="messageRow">
+      <input id="messageInput" type="text" placeholder="Введите сообщение...">
+      <button id="sendBtn">Отправить</button>
+    </div>
+  </div>
+</div>
+<div id="modal"><img src=""></div>
+</body>
+</html>
